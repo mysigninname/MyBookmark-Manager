@@ -12,6 +12,9 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    env:
+      # If GitHub Actions refuses Node 20 on this runner, you can set this to true temporarily.
+      # ACTIONS_ALLOW_USE_UNSECURE_NODE_VERSION: "true"
 
     steps:
       - name: Checkout
@@ -20,7 +23,8 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          # Use Node 24 to match your runner default (avoids Node 20 deprecation/caching issues).
+          node-version: "24"
           cache: "npm"
           cache-dependency-path: MyBookmark-Manager/package-lock.json
 
