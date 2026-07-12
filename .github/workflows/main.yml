@@ -1,0 +1,43 @@
+name: Build AppImage
+
+on:
+  push:
+    branches: [ "main" ]
+  pull_request:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node (Debian-like baseline)
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      # Build backend/frontend
+      - name: Build backend
+        run: npm -w backend run build
+
+      - name: Build frontend
+        run: npm -w frontend run build
+
+      # Build AppImage with sharun
+      - name: Build AppImage
+        run: npm -w appimage run build
+
+      - name: Upload AppImage artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: bookmark-manager-appimage
+          path: |
+            appimage/dist/*.AppImage
+            appimage/dist/*.appimage
+          if-no-files-found: error
