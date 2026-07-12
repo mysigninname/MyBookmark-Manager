@@ -22,19 +22,23 @@ jobs:
         with:
           node-version: "20"
           cache: "npm"
+          cache-dependency-path: MyBookmark-Manager/package-lock.json
 
       - name: Install dependencies
+        working-directory: MyBookmark-Manager
         run: npm ci
 
-      - name: Build app (creates ./build/app + web assets)
+      - name: Build app
+        working-directory: MyBookmark-Manager
         run: npm run build
 
       - name: Package AppImage with sharun
-        run: bash ./scripts/package-with-sharun.sh
+        working-directory: MyBookmark-Manager
+        run: bash scripts/package-with-sharun.sh
 
       - name: Upload AppImage artifacts
         uses: actions/upload-artifact@v4
         with:
           name: appimage
-          path: dist/*.AppImage
+          path: MyBookmark-Manager/dist/*.AppImage
           if-no-files-found: error
