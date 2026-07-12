@@ -19,13 +19,8 @@ jobs:
           node-version: 22
           cache: npm
 
-      - name: Install dependencies (works with or without lockfile)
-        run: |
-          if [ -f package-lock.json ] || [ -f npm-shrinkwrap.json ] || [ -f yarn.lock ]; then
-            npm ci
-          else
-            npm install
-          fi
+      - name: Install dependencies
+        run: npm install
 
       - name: Build backend
         run: npm -w backend run build
@@ -33,7 +28,7 @@ jobs:
       - name: Build frontend
         run: npm -w frontend run build
 
-      - name: Build AppImage (sharun)
+      - name: Build AppImage
         run: npm -w appimage run build
 
       - name: Upload AppImage artifact
