@@ -1,56 +1,40 @@
-name: build appimage (node + sharun)
+name: build-appimage
 
 on:
   push:
-    branches: [ main ]
+    branches: ["main"]
   pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
 
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Install system deps
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y \
-            fuse3 \
-            xz-utils \
-            desktop-file-utils \
-            file \
-            ca-certificates
-
-      - name: Setup Node
+      - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: "22"
-          cache: npm
+          node-version: "20"
+          cache: "npm"
 
       - name: Install dependencies
-        run: |
-          if [ -f package-lock.json ]; then
-            npm ci
-          else
-            npm install
-          fi
+        run: npm ci
 
-      - name: Build
+      - name: Build app (creates ./build/app + web assets)
         run: npm run build
 
       - name: Package AppImage with sharun
-        run: |
-          chmod +x ./scripts/package-with-sharun.sh
-          ./scripts/package-with-sharun.sh
+        run: bash ./scripts/package-with-sharun.sh
 
-      - name: Upload AppImage artifact
+      - name: Upload AppImage artifacts
         uses: actions/upload-artifact@v4
         with:
           name: appimage
-          path: |
-            dist/*.AppImage
-            ./*.AppImage
+          path: dist/*.AppImage
           if-no-files-found: error
