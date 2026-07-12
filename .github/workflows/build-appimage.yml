@@ -16,27 +16,29 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          path: repo
 
-      - name: Setup Node.js (no caching)
+      - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: "24"
 
       - name: Install dependencies
-        working-directory: MyBookmark-Manager
+        working-directory: repo
         run: npm ci
 
       - name: Build app
-        working-directory: MyBookmark-Manager
+        working-directory: repo
         run: npm run build
 
       - name: Package AppImage with sharun
-        working-directory: MyBookmark-Manager
+        working-directory: repo
         run: bash scripts/package-with-sharun.sh
 
       - name: Upload AppImage artifacts
         uses: actions/upload-artifact@v4
         with:
           name: appimage
-          path: MyBookmark-Manager/dist/*.AppImage
+          path: repo/dist/*.AppImage
           if-no-files-found: error
