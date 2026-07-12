@@ -19,26 +19,26 @@ jobs:
         with:
           path: repo
 
-      - name: Setup Node.js
+      - name: Setup Node.js (24)
         uses: actions/setup-node@v4
         with:
           node-version: "24"
 
-      - name: Install dependencies
-        working-directory: repo
-        run: npm ci
+      - name: Install dependencies (no lockfile)
+        working-directory: repo/MyBookmark-Manager
+        run: npm install
 
       - name: Build app
-        working-directory: repo
+        working-directory: repo/MyBookmark-Manager
         run: npm run build
 
       - name: Package AppImage with sharun
-        working-directory: repo
+        working-directory: repo/MyBookmark-Manager
         run: bash scripts/package-with-sharun.sh
 
       - name: Upload AppImage artifacts
         uses: actions/upload-artifact@v4
         with:
           name: appimage
-          path: repo/dist/*.AppImage
+          path: repo/MyBookmark-Manager/dist/*.AppImage
           if-no-files-found: error
