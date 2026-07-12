@@ -19,7 +19,7 @@ jobs:
           node-version: 22
           cache: npm
 
-      - name: Install dependencies
+      - name: Install dependencies (no lockfile required)
         run: npm install
 
       - name: Build backend
@@ -28,7 +28,7 @@ jobs:
       - name: Build frontend
         run: npm -w frontend run build
 
-      - name: Build AppImage
+      - name: Build AppImage (sharun)
         run: npm -w appimage run build
 
       - name: Upload AppImage artifact
