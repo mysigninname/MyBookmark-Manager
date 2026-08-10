@@ -1,50 +1,5 @@
-name: build-appimage
-
-on:
-  push:
-    branches: ["main"]
-  pull_request:
-  workflow_dispatch:
-
-permissions:
-  contents: read
-
-jobs:
-  build:
-    runs-on: ubuntu-latest
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 1
-
-      - name: Setup Node.js (24)
-        uses: actions/setup-node@v4
-        with:
-          node-version: "24"
-
-      - name: Debug paths
-        run: |
-          pwd
-          ls -la
-          find . -maxdepth 3 -name package.json -o -name package-lock.json -o -name scripts/package-with-sharun.sh
-
-      - name: Install dependencies
-        # Change this working-directory only if package.json is NOT in the repo root.
-        run: npm install
-
-      - name: Build app
-        run: npm run build
-
-      - name: Package AppImage with sharun
-        run: |
-          chmod +x scripts/package-with-sharun.sh
-          bash scripts/package-with-sharun.sh
-
-      - name: Upload AppImage artifacts
-        uses: actions/upload-artifact@v4
-        with:
-          name: appimage
-          path: dist/*.AppImage
-          if-no-files-found: error
+- name: Debug file listing
+  run: |
+    pwd
+    ls -la
+    find . -maxdepth 4 -type f -print
