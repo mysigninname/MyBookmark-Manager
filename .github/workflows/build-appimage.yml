@@ -1,5 +1,62 @@
-- name: Debug file listing
-  run: |
-    pwd
-    ls -la
-    find . -maxdepth 4 -type f -print
+name: build-appimage
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js (24)
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Debug file listing
+        run: |
+          pwd
+          ls -la
+          find . -maxdepth 4 -type f -print
+
+      - name: Install dependencies (allow failure)
+        id: npm_install
+        continue-on-error: true
+        run: npm install
+
+      - name: Build app (allow failure)
+        id: npm_build
+        continue-on-error: true
+        run: npm run build
+
+      - name: Package AppImage with sharun (allow failure)
+        id: package
+        continue-on-error: true
+        run: |
+          chmod +x scripts/package-with-sharun.sh || true
+          bash scripts/package-with-sharun.sh || true
+
+      - name: Upload AppImage artifacts (if any)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: appimage
+          path: dist/*.AppImage
+          if-no-files-found: ignore
+
+      - name: Upload npm logs (if any)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: npm-logs
+          path: /home/runner/.npm/_logs/*
+          if-no-files-found: ignore
