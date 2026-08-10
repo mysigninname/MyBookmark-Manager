@@ -16,27 +16,44 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
 
       - name: Setup Node.js (24)
         uses: actions/setup-node@v4
         with:
           node-version: "24"
 
+      - name: Show repo layout (debug)
+        run: |
+          pwd
+          ls -la
+          echo "----"
+          find . -maxdepth 3 -type f -name package.json -o -name package-lock.json -o -path "./scripts/package-with-sharun.sh" | sed 's|^\./||'
+
+      # Install / build from the repo root that contains package.json.
+      # IMPORTANT: Do NOT hardcode github.workspace/MyBookmark-Manager/... multiple times.
       - name: Install dependencies
-        working-directory: ${{ github.workspace }}/MyBookmark-Manager
+        run: npm ci
+        if: hashFiles('package-lock.json') != ''
+        # If you don't have a lockfile yet, you can switch to: run: npm install
+
+      - name: Install dependencies (fallback)
         run: npm install
+        if: hashFiles('package-lock.json') == ''
 
       - name: Build app
-        working-directory: ${{ github.workspace }}/MyBookmark-Manager
         run: npm run build
 
+      # Ensure the packaging script is executable and run it.
       - name: Package AppImage with sharun
-        working-directory: ${{ github.workspace }}/MyBookmark-Manager
-        run: bash scripts/package-with-sharun.sh
+        run: |
+          chmod +x scripts/package-with-sharun.sh
+          bash scripts/package-with-sharun.sh
 
       - name: Upload AppImage artifacts
         uses: actions/upload-artifact@v4
         with:
           name: appimage
-          path: ${{ github.workspace }}/MyBookmark-Manager/dist/*.AppImage
+          path: dist/*.AppImage
           if-no-files-found: error
