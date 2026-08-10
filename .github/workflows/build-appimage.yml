@@ -24,28 +24,19 @@ jobs:
         with:
           node-version: "24"
 
-      - name: Show repo layout (debug)
+      - name: Debug paths
         run: |
           pwd
           ls -la
-          echo "----"
-          find . -maxdepth 3 -type f -name package.json -o -name package-lock.json -o -path "./scripts/package-with-sharun.sh" | sed 's|^\./||'
+          find . -maxdepth 3 -name package.json -o -name package-lock.json -o -name scripts/package-with-sharun.sh
 
-      # Install / build from the repo root that contains package.json.
-      # IMPORTANT: Do NOT hardcode github.workspace/MyBookmark-Manager/... multiple times.
       - name: Install dependencies
-        run: npm ci
-        if: hashFiles('package-lock.json') != ''
-        # If you don't have a lockfile yet, you can switch to: run: npm install
-
-      - name: Install dependencies (fallback)
+        # Change this working-directory only if package.json is NOT in the repo root.
         run: npm install
-        if: hashFiles('package-lock.json') == ''
 
       - name: Build app
         run: npm run build
 
-      # Ensure the packaging script is executable and run it.
       - name: Package AppImage with sharun
         run: |
           chmod +x scripts/package-with-sharun.sh
