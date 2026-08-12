@@ -21,42 +21,112 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: "24"
+          cache: npm
 
       - name: Debug file listing
         run: |
           pwd
           ls -la
-          find . -maxdepth 4 -type f -print
+          find . -maxdepth 5 -type f -print
 
-      - name: Install dependencies (allow failure)
-        id: npm_install
-        continue-on-error: true
-        run: npm install
-
-      - name: Build app (allow failure)
-        id: npm_build
-        continue-on-error: true
-        run: npm run build
-
-      - name: Package AppImage with sharun (allow failure)
-        id: package
-        continue-on-error: true
+      - name: Install dependencies (retry)
+        shell: bash
         run: |
-          chmod +x scripts/package-with-sharun.sh || true
-          bash scripts/package-with-sharun.sh || true
+          set -o pipefail
+          for i in 1 2 3; do
+            echo "npm install attempt $i/3"
+            npm install && break || {
+              echo "npm install failed on attempt $i"
+              if [ "$i" -eq 3 ]; then exit 1; fi
+              sleep 2
+            }
+          done
 
-      - name: Upload AppImage artifacts (if any)
+      - name: Build app (retry)
+        shell: bash
+        run: |
+          set -o pipefail
+          if npm run -s build >/dev/null 2>&1 || npm run build >/dev/null 2>&1; then
+            true
+          fi
+
+          for i in 1 2 3; do
+            echo "npm run build attempt $i/3"
+            npm run build && break || {
+              echo "npm run build failed on attempt $i"
+              if [ "$i" -eq 3 ]; then exit 1; fi
+              sleep 2
+            }
+          done
+
+      - name: Package AppImage with sharun (retry)
+        shell: bash
+        run: |
+          set -o pipefail
+
+          chmod +x scripts/package-with-sharun.sh 2>/dev/null || true
+
+          for i in 1 2 3; do
+            echo "package-with-sharun attempt $i/3"
+            bash scripts/package-with-sharun.sh && break || {
+              echo "packaging failed on attempt $i"
+              if [ "$i" -eq 3 ]; then
+                echo "Last npm logs (if any):"
+                ls -la /home/runner/.npm/_logs 2>/dev/null || true
+                tail -n 200 /home/runner/.npm/_logs/* 2>/dev/null || true
+                exit 1
+              fi
+              sleep 2
+            }
+          done
+
+      - name: Verify output
+        shell: bash
+        run: |
+          echo "Listing dist directory:"
+          ls -la dist || true
+          echo "Searching for AppImages:"
+          find dist -maxdepth 1 -type f -name "*.AppImage" -print || true
+
+      - name: Upload AppImage artifacts
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: appimage
           path: dist/*.AppImage
           if-no-files-found: ignore
+          retention-days: 7
 
-      - name: Upload npm logs (if any)
+      # IMPORTANT: Remove/avoid uploading npm logs artifacts; that’s the most common trigger for quota errors.
+      # If you still want logs, keep them short and embed in job output instead of uploading artifacts.
+      - name: Print last npm logs (short)
         if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: npm-logs
-          path: /home/runner/.npm/_logs/*
-          if-no-files-found: ignore
+        shell: bash
+        run: |
+          LOGDIR="/home/runner/.npm/_logs"
+          if [ -d "$LOGDIR" ]; then
+            echo "Recent npm logs:"
+            ls -1t "$LOGDIR" | head -n 5 || true
+            LAST="$(ls -1t "$LOGDIR" | head -n 1 2>/dev/null || true)"
+            if [ -n "$LAST" ] && [ -f "$LOGDIR/$LAST" ]; then
+              echo "---- tail of $LAST ----"
+              tail -n 200 "$LOGDIR/$LAST" || true
+              echo "---- end ----"
+            fi
+          else
+            echo "No npm log directory found at $LOGDIR"
+          fi
+
+      - name: Create workflow summary
+        if: always()
+        shell: bash
+        run: |
+          {
+            echo "### Build results"
+            echo ""
+            echo "Node version:"
+            node -v || true
+            echo ""
+            echo "AppImages:"
+            find dist -maxdepth 1 -type f -name "*.AppImage" -print || echo "(none)"
+          } >> "$GITHUB_STEP_SUMMARY"
