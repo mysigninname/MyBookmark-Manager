@@ -10,6 +10,11 @@ on:
 permissions:
   contents: write
 
+# Change this to the actual Node server entry point in your repository.
+# Examples: server/index.js, src/main/index.js, src/main.js
+env:
+  SERVER_ENTRY: server/index.js
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -21,22 +26,34 @@ jobs:
         run: |
           pacman -Syu --noconfirm
           pacman -S --noconfirm --needed \
-            bash ca-certificates coreutils curl file git nodejs npm
+            bash ca-certificates coreutils curl file findutils git nodejs npm tar
 
       - name: Check out repository
         uses: actions/checkout@v4
 
-      - name: Check project files
+      - name: Validate project files and server entry
         run: |
-          test -f package.json || { echo "Missing root package.json"; exit 1; }
+          test -f package.json || {
+            echo "Missing package.json at repository root."
+            exit 1
+          }
+
           test -f package-lock.json || {
-            echo "Missing root package-lock.json. Generate and commit it with npm install."
+            echo "Missing package-lock.json. Generate it with npm install and commit it."
             exit 1
           }
-          test -f server/index.js || {
-            echo "Missing server/index.js; update this workflow to your server entry point."
+
+          if [ ! -f "$SERVER_ENTRY" ]; then
+            echo "Server entry point not found: $SERVER_ENTRY"
+            echo "Files that may be server entry points:"
+            find . -maxdepth 5 -type f \
+              \( -name 'index.js' -o -name 'server.js' -o -name 'main.js' -o -name 'index.mjs' \) \
+              -not -path './.git/*' \
+              -not -path './node_modules/*' \
+              | sort || true
+            echo "Set SERVER_ENTRY at the top of this workflow to the correct path."
             exit 1
-          }
+          fi
 
       - name: Install dependencies
         id: npm_ci
@@ -62,18 +79,28 @@ jobs:
       - name: Verify frontend output
         run: |
           test -d dist || {
-            echo "Build completed, but dist/ was not created. Update the output path here."
+            echo "Expected frontend build output at dist/."
+            echo "Change this check and the copy step if your bundler outputs elsewhere."
             exit 1
           }
 
-      - name: Prepare AppDir payload
+      - name: Prepare application payload
         run: |
-          mkdir -p build/app/resources/web build/app/server build/app/bin
-          cp -a dist/. build/app/resources/web/
-          cp -a server/. build/app/server/
+          mkdir -p build/app
 
-          # Keep only runtime dependencies in the packaged app.
-          cp package.json package-lock.json build/app/
+          # Copy project files while excluding Git metadata, installed modules,
+          # and build output. Dependencies are installed into the package next.
+          tar \
+            --exclude=.git \
+            --exclude=node_modules \
+            --exclude=build \
+            --exclude=dist-appimage \
+            -cf - . | tar -xf - -C build/app
+
+          # Copy the built frontend into the location expected by the app.
+          mkdir -p build/app/resources/web
+          cp -a dist/. build/app/resources/web/
+
           cd build/app
           npm ci --omit=dev --no-audit --no-fund
 
@@ -86,16 +113,16 @@ jobs:
 
       - name: Assemble and build AppImage
         run: |
-          set -eux
+          set -eu
 
-          # Make a conventional AppDir. quick-sharun deploys Node and its
-          # required libraries; the app payload and launcher are copied into it.
+          mkdir -p build/app/bin
+
           cat > build/app/AppRun <<'EOF'
           #!/bin/sh
           set -eu
           APPDIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
           cd "$APPDIR"
-          exec "$APPDIR/bin/node" "$APPDIR/server/index.js"
+          exec "$APPDIR/bin/node" "$APPDIR/$SERVER_ENTRY"
           EOF
           chmod +x build/app/AppRun
 
@@ -109,16 +136,13 @@ jobs:
           Categories=Utility;
           EOF
 
-          # Create a placeholder icon so the AppDir has a desktop icon entry.
-          # Replace this with your own PNG icon when available.
-          mkdir -p build/app/usr/share/icons/hicolor/256x256/apps
-          cp build/app/mybookmark-manager.desktop build/app/
+          # Pass the selected entry path to the AppRun script.
+          # This is a repository-relative path, for example server/index.js.
+          sed -i "2i SERVER_ENTRY='$SERVER_ENTRY'" build/app/AppRun
 
-          # quick-sharun needs the executable to deploy. Run it from the
-          # project workspace so its generated AppDir can be inspected in logs.
+          # quick-sharun deploys Node and its runtime dependencies.
           ./quick-sharun /usr/bin/node
 
-          # Locate the AppDir produced by quick-sharun, then add the app files.
           APPDIR=""
           for candidate in AppDir appdir build/AppDir build/appdir; do
             if [ -d "$candidate" ]; then
@@ -126,27 +150,27 @@ jobs:
               break
             fi
           done
+
           if [ -z "$APPDIR" ]; then
-            echo "Could not find the AppDir created by quick-sharun."
-            echo "Review quick-sharun output and update the expected AppDir path."
+            echo "Could not locate the AppDir created by quick-sharun."
+            echo "Review the quick-sharun output and adjust the AppDir path."
             exit 1
           fi
 
           cp -a build/app/. "$APPDIR"/
-          mkdir -p dist-appimage
 
-          # The helper generates the AppImage from the prepared AppDir.
+          mkdir -p dist-appimage
           ./quick-sharun --make-appimage
 
-          # Put any generated AppImage in the upload directory.
-          find . -maxdepth 3 -type f -name '*.AppImage' \
+          find . -maxdepth 4 -type f -name '*.AppImage' \
             -not -path './dist-appimage/*' \
             -exec cp -v {} dist-appimage/ \;
 
-          test -n "$(find dist-appimage -maxdepth 1 -type f -name '*.AppImage' -print -quit)" || {
-            echo "No AppImage was generated. Check quick-sharun output and its current CLI."
+          if ! find dist-appimage -maxdepth 1 -type f -name '*.AppImage' \
+              -print -quit | grep -q .; then
+            echo "No AppImage was generated; review quick-sharun output and CLI."
             exit 1
-          }
+          fi
 
       - name: Upload AppImage artifact
         uses: actions/upload-artifact@v4
