@@ -1,4 +1,4 @@
-name: Build AppImage
+name: Build Bookmark Manager AppImage
 
 on:
   push:
@@ -17,60 +17,87 @@ jobs:
       image: archlinux:base-devel
 
     steps:
-      - name: Install build dependencies
+      - name: Install system dependencies
         run: |
           pacman -Syu --noconfirm
           pacman -S --noconfirm --needed \
-            bash coreutils curl file git nodejs npm
+            bash ca-certificates coreutils curl file git nodejs npm
 
       - name: Check out repository
         uses: actions/checkout@v4
 
-      - name: Install Node dependencies
-        run: npm ci
+      - name: Check project files
+        run: |
+          test -f package.json || { echo "Missing root package.json"; exit 1; }
+          test -f package-lock.json || {
+            echo "Missing root package-lock.json. Generate and commit it with npm install."
+            exit 1
+          }
+          test -f server/index.js || {
+            echo "Missing server/index.js; update this workflow to your server entry point."
+            exit 1
+          }
 
-      - name: Build web UI
+      - name: Install dependencies
+        id: npm_ci
+        continue-on-error: true
+        run: npm ci --no-audit --no-fund
+
+      - name: Print npm diagnostic log
+        if: steps.npm_ci.outcome == 'failure'
+        run: |
+          LOG="$(find /github/home/.npm/_logs -type f -name '*debug-0.log' \
+            -printf '%T@ %p\n' 2>/dev/null | sort -nr | head -1 | cut -d' ' -f2-)"
+          if [ -n "$LOG" ]; then
+            echo "Most recent npm log: $LOG"
+            tail -n 150 "$LOG"
+          else
+            echo "No npm debug log found."
+          fi
+          exit 1
+
+      - name: Build frontend
         run: npm run build
 
-      - name: Check expected app files
+      - name: Verify frontend output
         run: |
-          test -f server/index.js || {
-            echo "Expected server/index.js; update the workflow path for your app."
-            exit 1
-          }
           test -d dist || {
-            echo "Expected built frontend in dist/; update the workflow if needed."
+            echo "Build completed, but dist/ was not created. Update the output path here."
             exit 1
           }
 
-      - name: Prepare AppDir content
+      - name: Prepare AppDir payload
         run: |
-          mkdir -p build/app/resources/web build/app/server
+          mkdir -p build/app/resources/web build/app/server build/app/bin
           cp -a dist/. build/app/resources/web/
           cp -a server/. build/app/server/
+
+          # Keep only runtime dependencies in the packaged app.
           cp package.json package-lock.json build/app/
-
-          # Install production dependencies inside the packaged app.
           cd build/app
-          npm ci --omit=dev
+          npm ci --omit=dev --no-audit --no-fund
 
-      - name: Download quick-sharun
+      - name: Install quick-sharun
         run: |
-          curl -L \
+          curl --fail --location --retry 3 \
             https://raw.githubusercontent.com/pkgforge-dev/Anylinux-AppImages/main/useful-tools/quick-sharun.sh \
-            -o quick-sharun
+            --output quick-sharun
           chmod +x quick-sharun
 
-      - name: Create AppImage
+      - name: Assemble and build AppImage
         run: |
-          mkdir -p dist-appimage
+          set -eux
 
-          # quick-sharun deploys the Node executable and its shared-library
-          # dependencies into the AppDir it creates.
-          export OUTPATH="$GITHUB_WORKSPACE/dist-appimage"
-          export OUTNAME="MyBookmark-Manager-x86_64.AppImage"
-          export APPNAME="MyBookmark-Manager"
-          export DESKTOP="$GITHUB_WORKSPACE/build/app/mybookmark-manager.desktop"
+          # Make a conventional AppDir. quick-sharun deploys Node and its
+          # required libraries; the app payload and launcher are copied into it.
+          cat > build/app/AppRun <<'EOF'
+          #!/bin/sh
+          set -eu
+          APPDIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
+          cd "$APPDIR"
+          exec "$APPDIR/bin/node" "$APPDIR/server/index.js"
+          EOF
+          chmod +x build/app/AppRun
 
           cat > build/app/mybookmark-manager.desktop <<'EOF'
           [Desktop Entry]
@@ -78,35 +105,57 @@ jobs:
           Name=MyBookmark-Manager
           Comment=Local website bookmark manager
           Exec=AppRun
-          Terminal=false
+          Terminal=true
           Categories=Utility;
           EOF
 
-          # Stage the application payload where the AppRun script can find it.
-          mkdir -p build/app/bin
-          cat > build/app/AppRun.sh <<'EOF'
-          #!/bin/sh
-          set -eu
-          APPDIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
-          cd "$APPDIR"
-          exec "$APPDIR"/bin/node "$APPDIR"/server/index.js
-          EOF
-          chmod +x build/app/AppRun.sh
+          # Create a placeholder icon so the AppDir has a desktop icon entry.
+          # Replace this with your own PNG icon when available.
+          mkdir -p build/app/usr/share/icons/hicolor/256x256/apps
+          cp build/app/mybookmark-manager.desktop build/app/
 
-          # Deploy Node using quick-sharun, then copy app files into its AppDir.
+          # quick-sharun needs the executable to deploy. Run it from the
+          # project workspace so its generated AppDir can be inspected in logs.
           ./quick-sharun /usr/bin/node
-          cp -a build/app/. AppDir/
 
+          # Locate the AppDir produced by quick-sharun, then add the app files.
+          APPDIR=""
+          for candidate in AppDir appdir build/AppDir build/appdir; do
+            if [ -d "$candidate" ]; then
+              APPDIR="$candidate"
+              break
+            fi
+          done
+          if [ -z "$APPDIR" ]; then
+            echo "Could not find the AppDir created by quick-sharun."
+            echo "Review quick-sharun output and update the expected AppDir path."
+            exit 1
+          fi
+
+          cp -a build/app/. "$APPDIR"/
+          mkdir -p dist-appimage
+
+          # The helper generates the AppImage from the prepared AppDir.
           ./quick-sharun --make-appimage
+
+          # Put any generated AppImage in the upload directory.
+          find . -maxdepth 3 -type f -name '*.AppImage' \
+            -not -path './dist-appimage/*' \
+            -exec cp -v {} dist-appimage/ \;
+
+          test -n "$(find dist-appimage -maxdepth 1 -type f -name '*.AppImage' -print -quit)" || {
+            echo "No AppImage was generated. Check quick-sharun output and its current CLI."
+            exit 1
+          }
 
       - name: Upload AppImage artifact
         uses: actions/upload-artifact@v4
         with:
-          name: MyBookmark-Manager-x86_64-AppImage
+          name: MyBookmark-Manager-x86_64
           path: dist-appimage/*.AppImage
           if-no-files-found: error
 
-      - name: Publish GitHub Release
+      - name: Attach AppImage to GitHub Release
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
