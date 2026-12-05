@@ -1,6 +1,3 @@
-const { parseBookmarks, serializeBookmarks } = require("../lib/bookmark-formats");
-const { getBookmarks, putBookmarks } = require("../lib/nextcloud");
-
 "use strict";
 
 const http = require("node:http");
@@ -106,6 +103,7 @@ function readJson(req) {
       if (finished) return;
 
       size += Buffer.byteLength(chunk, "utf8");
+
       if (size > MAX_BODY_BYTES) {
         finished = true;
         reject(httpError("Request body is too large.", 413));
@@ -302,14 +300,11 @@ function commitImport(items, choices = {}) {
       }
 
       const bookmark = cleanBookmark(item.bookmark);
+      const normalizedUrl = normalizeForMatch(bookmark.url);
 
-      // Look up the current matching record at commit time rather than
-      // trusting a potentially stale ID from the preview response.
-      const current = db.prepare(`
-        SELECT id FROM bookmarks
-        WHERE url = ?
-        LIMIT 1
-      `).get(bookmark.url);
+      const current = db.prepare(
+        "SELECT id, url FROM bookmarks"
+      ).all().find((row) => normalizeForMatch(row.url) === normalizedUrl);
 
       if (!current) {
         insert.run(
@@ -387,14 +382,9 @@ const server = http.createServer(async (req, res) => {
   const pathname = requestUrl.pathname;
 
   try {
-    // Download current bookmarks as JSON, CSV, or Firefox/Netscape HTML.
     if (pathname === "/api/export" && req.method === "GET") {
       const format = requestUrl.searchParams.get("format") || "json";
-      const extensions = {
-        json: "json",
-        csv: "csv",
-        html: "html",
-      };
+      const extensions = { json: "json", csv: "csv", html: "html" };
       const contentTypes = {
         json: "application/json; charset=utf-8",
         csv: "text/csv; charset=utf-8",
@@ -417,7 +407,6 @@ const server = http.createServer(async (req, res) => {
       );
     }
 
-    // Parse and validate an import without modifying the database.
     if (pathname === "/api/import/preview" && req.method === "POST") {
       const body = await readJson(req);
       const items = parseImportBody(body);
@@ -428,13 +417,11 @@ const server = http.createServer(async (req, res) => {
       });
     }
 
-    // Apply the choices made for a prior import preview.
     if (pathname === "/api/import/commit" && req.method === "POST") {
       const body = await readJson(req);
       return sendJson(res, 200, commitImport(body.items, body.choices));
     }
 
-    // Upload all local bookmarks to the configured WebDAV JSON file.
     if (pathname === "/api/nextcloud/push" && req.method === "POST") {
       const body = await readJson(req);
       const credentials = requireNextcloudCredentials(body);
@@ -443,7 +430,6 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, { ok: true });
     }
 
-    // Download the remote JSON file and preview its conflicts.
     if (
       pathname === "/api/nextcloud/pull/preview" &&
       req.method === "POST"
@@ -455,11 +441,12 @@ const server = http.createServer(async (req, res) => {
       try {
         remoteRows = await getBookmarks(credentials);
       } catch (error) {
-        throw httpError(error.message || "Could not download Nextcloud bookmarks.");
+        throw httpError(
+          error.message || "Could not download Nextcloud bookmarks."
+        );
       }
 
-      const rows = validateImported(remoteRows);
-      const items = makePreviewItems(rows);
+      const items = makePreviewItems(validateImported(remoteRows));
 
       return sendJson(res, 200, {
         items,
@@ -467,7 +454,6 @@ const server = http.createServer(async (req, res) => {
       });
     }
 
-    // Apply the choices made for a prior Nextcloud pull preview.
     if (
       pathname === "/api/nextcloud/pull/commit" &&
       req.method === "POST"
