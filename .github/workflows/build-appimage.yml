@@ -82,7 +82,7 @@ jobs:
             --output quick-sharun
           chmod +x quick-sharun
 
-      - name: Assemble and build AppImage
+            - name: Assemble and build AppImage
         run: |
           set -eu
 
@@ -92,15 +92,17 @@ jobs:
           export OUTNAME="Bookmark-Manager-$(uname -m).AppImage"
           export DESKTOP="$ROOT/build/app/bookmark-manager.desktop"
           export ICON="$ROOT/assets/bookmark-manager.png"
+          export MAIN_BIN="AppRun"
 
-          mkdir -p "$APPDIR" "$OUTPATH" build/app/bin
+          mkdir -p "$APPDIR" "$OUTPATH"
 
+          # Create AppRun before invoking sharun: sharun checks that it exists.
           cat > build/app/AppRun <<'EOF'
           #!/bin/sh
           set -eu
           APPDIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
           cd "$APPDIR"
-          exec "$APPDIR/bin/node" "$APPDIR/$SERVER_ENTRY" "$@"
+          exec "$APPDIR/shared/bin/node" "$APPDIR/$SERVER_ENTRY" "$@"
           EOF
           sed -i "2i SERVER_ENTRY='$SERVER_ENTRY'" build/app/AppRun
           chmod +x build/app/AppRun
@@ -119,19 +121,11 @@ jobs:
           test -f "$DESKTOP"
           test -f "$ICON"
 
-          # Deploy Node into the selected AppDir, then copy the app payload.
-          ./quick-sharun /usr/bin/node
+          # Put AppRun and the desktop file in AppDir before sharun deploys Node.
           cp -a build/app/. "$APPDIR"/
 
-          # Remove any extra top-level desktop files before packaging.
-          find "$APPDIR" -maxdepth 1 -type f -name '*.desktop' \
-            ! -name 'bookmark-manager.desktop' -delete
-
-          echo "Desktop source: $DESKTOP"
-          echo "Icon source: $ICON"
-          echo "AppDir before packaging:"
-          ls -la "$APPDIR"
-
+          # Deploy Node and package the AppDir.
+          ./quick-sharun /usr/bin/node
           ./quick-sharun --make-appimage
 
           test -f "$OUTPATH/$OUTNAME"
