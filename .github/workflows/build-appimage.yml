@@ -82,7 +82,7 @@ jobs:
             --output quick-sharun
           chmod +x quick-sharun
 
-            - name: Assemble and build AppImage
+      - name: Assemble and build AppImage
         run: |
           set -eu
 
