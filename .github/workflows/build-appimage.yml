@@ -37,7 +37,7 @@ jobs:
             exit 1
           }
           test -f package-lock.json || {
-            echo "Missing package-lock.json. Run npm install and commit the generated lockfile."
+            echo "Missing package-lock.json. Run npm install and commit it."
             exit 1
           }
           test -f "$SERVER_ENTRY" || {
@@ -45,14 +45,14 @@ jobs:
             exit 1
           }
 
-      - name: Install dependencies
+      - name: Install build dependencies
         run: npm ci --no-audit --no-fund
 
       - name: Build frontend
         run: npm run build
 
       - name: Verify frontend output
-        run: test -d dist
+        run: test -f dist/index.html
 
       - name: Prepare application payload
         run: |
@@ -64,6 +64,7 @@ jobs:
             --exclude=dist \
             --exclude=dist-appimage \
             -cf - . | tar -xf - -C build/app
+
           cp -a dist/. build/app/resources/web/
 
           cd build/app
@@ -80,7 +81,13 @@ jobs:
         run: |
           set -eu
 
-          mkdir -p build/app
+          ROOT="$PWD"
+          export APPDIR="$ROOT/AppDir"
+          export OUTPATH="$ROOT/dist"
+          export OUTNAME="Bookmark-Manager-$(uname -m).AppImage"
+
+          mkdir -p "$APPDIR" "$OUTPATH" build/app/bin
+
           cat > build/app/AppRun <<'EOF'
           #!/bin/sh
           set -eu
@@ -88,8 +95,6 @@ jobs:
           cd "$APPDIR"
           exec "$APPDIR/bin/node" "$APPDIR/$SERVER_ENTRY" "$@"
           EOF
-
-          # Embed the repository-relative server entry in AppRun.
           sed -i "2i SERVER_ENTRY='$SERVER_ENTRY'" build/app/AppRun
           chmod +x build/app/AppRun
 
@@ -103,27 +108,24 @@ jobs:
           Categories=Utility;
           EOF
 
-          # Deploy Node and its runtime dependencies into the sharun AppDir.
+          # Deploy Node into the explicitly selected AppDir.
           ./quick-sharun /usr/bin/node
 
-          APPDIR="${APPDIR:-$PWD/AppDir}"
-          test -d "$APPDIR" || {
-            echo "Could not find sharun AppDir at: $APPDIR"
-            exit 1
-          }
-
+          # Add the app files and desktop entry at the AppDir top level.
           cp -a build/app/. "$APPDIR"/
-
           install -Dm644 build/app/bookmark-manager.desktop \
             "$APPDIR/bookmark-manager.desktop"
-          test -f "$APPDIR/bookmark-manager.desktop"
 
-          mkdir -p dist
-          export OUTPATH="$PWD/dist"
-          export OUTNAME="Bookmark-Manager-$(uname -m).AppImage"
+          # Tell quick-sharun exactly which desktop file to package.
+          export DESKTOP="$APPDIR/bookmark-manager.desktop"
+
+          test -x "$APPDIR/AppRun"
+          test -f "$DESKTOP"
+          find "$APPDIR" -maxdepth 1 -type f -name '*.desktop' -print
+
           ./quick-sharun --make-appimage
 
-          test -n "$(find dist -maxdepth 1 -type f -name '*.AppImage' -print -quit)"
+          test -f "$OUTPATH/$OUTNAME"
 
       - name: Upload AppImage artifact
         uses: actions/upload-artifact@v4
