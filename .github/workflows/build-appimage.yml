@@ -87,12 +87,11 @@ jobs:
           set -eu
 
           ROOT="$PWD"
-          ICON_SOURCE="$ROOT/assets/bookmark-manager.png"
-
           export APPDIR="$ROOT/AppDir"
           export OUTPATH="$ROOT/dist"
           export OUTNAME="Bookmark-Manager-$(uname -m).AppImage"
-          export ICON="$ICON_SOURCE"
+          export DESKTOP="$ROOT/build/app/bookmark-manager.desktop"
+          export ICON="$ROOT/assets/bookmark-manager.png"
 
           mkdir -p "$APPDIR" "$OUTPATH" build/app/bin
 
@@ -106,42 +105,34 @@ jobs:
           sed -i "2i SERVER_ENTRY='$SERVER_ENTRY'" build/app/AppRun
           chmod +x build/app/AppRun
 
-          # Deploy Node into the AppDir.
-          ./quick-sharun /usr/bin/node
-
-          # Copy the application payload.
-          cp -a build/app/. "$APPDIR"/
-
-          # Replace any desktop files with exactly one top-level entry.
-          find "$APPDIR" -maxdepth 1 -type f -name '*.desktop' -delete
-          cat > "$APPDIR/bookmark-manager.desktop" <<'EOF'
+          cat > build/app/bookmark-manager.desktop <<'EOF'
           [Desktop Entry]
           Type=Application
           Name=Bookmark Manager
           Comment=Local website bookmark manager
           Exec=AppRun
-          Icon=bookmark-manager.png
+          Icon=bookmark-manager
           Terminal=true
           Categories=Utility;
           EOF
 
-          # Install the PNG as both the named icon and .DirIcon.
-          install -m 644 "$ICON_SOURCE" "$APPDIR/bookmark-manager.png"
-          install -m 644 "$ICON_SOURCE" "$APPDIR/.DirIcon"
+          test -f "$DESKTOP"
+          test -f "$ICON"
 
-          echo "AppDir contents before packaging:"
+          # Deploy Node into the selected AppDir, then copy the app payload.
+          ./quick-sharun /usr/bin/node
+          cp -a build/app/. "$APPDIR"/
+
+          # Remove any extra top-level desktop files before packaging.
+          find "$APPDIR" -maxdepth 1 -type f -name '*.desktop' \
+            ! -name 'bookmark-manager.desktop' -delete
+
+          echo "Desktop source: $DESKTOP"
+          echo "Icon source: $ICON"
+          echo "AppDir before packaging:"
           ls -la "$APPDIR"
 
-          test -f "$APPDIR/bookmark-manager.desktop"
-          test -f "$APPDIR/bookmark-manager.png"
-          test -f "$APPDIR/.DirIcon"
-          test -x "$APPDIR/AppRun"
-
-          DESKTOP_COUNT="$(find "$APPDIR" -maxdepth 1 -type f -name '*.desktop' | wc -l)"
-          test "$DESKTOP_COUNT" -eq 1
-
-          # Pass the icon path explicitly to sharun during packaging.
-          ICON="$ICON_SOURCE" ./quick-sharun --make-appimage
+          ./quick-sharun --make-appimage
 
           test -f "$OUTPATH/$OUTNAME"
 
