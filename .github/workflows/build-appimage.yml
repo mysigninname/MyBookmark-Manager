@@ -12,6 +12,7 @@ permissions:
 
 env:
   SERVER_ENTRY: server/index.js
+  DEFAULT_PORT: "43817"
 
 jobs:
   build:
@@ -41,18 +42,23 @@ jobs:
 
       - name: Validate project files
         run: |
-          test -f package.json || {
-            echo "Missing package.json."
+          set -eu
+
+          test -s package.json || {
+            echo "Missing or empty package.json."
             exit 1
           }
-          test -f package-lock.json || {
-            echo "Missing package-lock.json."
+
+          test -s package-lock.json || {
+            echo "Missing or empty package-lock.json."
             exit 1
           }
-          test -f "$SERVER_ENTRY" || {
-            echo "Server entry not found: $SERVER_ENTRY"
+
+          test -s "$SERVER_ENTRY" || {
+            echo "$SERVER_ENTRY is missing or empty. Implement the server before building."
             exit 1
           }
+
           test -f assets/bookmark-manager.png || {
             echo "Missing assets/bookmark-manager.png."
             exit 1
@@ -60,6 +66,9 @@ jobs:
 
       - name: Install build dependencies
         run: npm ci --no-audit --no-fund
+
+      - name: Validate server syntax
+        run: node --check "$SERVER_ENTRY"
 
       - name: Build frontend
         run: npm run build
@@ -91,7 +100,7 @@ jobs:
             cp -a public/. build/app/resources/public/
           fi
 
-          test -f "build/app/$SERVER_ENTRY"
+          test -s "build/app/$SERVER_ENTRY"
 
       - name: Download quick-sharun
         run: |
@@ -125,8 +134,9 @@ jobs:
           export ICON="$ROOT/assets/bookmark-manager.png"
           export MAIN_BIN="bookmark-manager"
           export SERVER_ENTRY
+          export DEFAULT_PORT
 
-          # Stage only the runtime payload. Do not copy the repository's
+          # Stage only application runtime files. Do not copy the repository's
           # bin/ directory into AppDir/bin.
           cp -a build/app/server/. "$APPDIR/server/"
           cp -a build/app/node_modules "$APPDIR/node_modules"
@@ -155,6 +165,12 @@ jobs:
 
           export BOOKMARK_MANAGER_DATA_DIR="$DATA_HOME/bookmark-manager"
           export BOOKMARK_MANAGER_CONFIG_DIR="$CONFIG_HOME/bookmark-manager"
+
+          # Use PORT if provided by the user; otherwise use the workflow default.
+          export PORT="${PORT:-43817}"
+
+          # Allow bundled non-glibc libraries to be found. glibc itself is
+          # intentionally not bundled.
           export LD_LIBRARY_PATH="$APPDIR/lib:$APPDIR/shared/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 
           cd "$APPDIR"
@@ -177,11 +193,11 @@ jobs:
           test -f "$DESKTOP"
           test -f "$ICON"
 
-          # Deploy Node and its shared-library dependencies.
+          # Deploy Node.js and its shared-library dependencies.
           ./quick-sharun /usr/local/bin/node
 
-          # Do not bundle glibc or its dynamic loader. The target system
-          # supplies these; bundling them can cause GLIBC_PRIVATE errors.
+          # Do not bundle glibc or its dynamic loader; that can cause
+          # GLIBC_PRIVATE symbol errors on the target system.
           rm -f \
             "$APPDIR"/lib/libc.so \
             "$APPDIR"/lib/libc.so.* \
@@ -189,7 +205,7 @@ jobs:
             "$APPDIR"/lib/ld-linux*.so.*
 
           # Disable the optional metadata sidecar, whose fixed-size slot
-          # can be exceeded by the AppDir metadata.
+          # may be exceeded by AppDir metadata.
           export SQUASHFS_METADATA_SIDECAR=0
           ./quick-sharun --make-appimage
 
