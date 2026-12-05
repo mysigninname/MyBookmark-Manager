@@ -58,22 +58,31 @@ jobs:
       - name: Verify frontend output
         run: test -f dist/index.html
 
-      - name: Prepare application payload
+      - name: Stage production application
         run: |
-          mkdir -p build/app/resources/web
+          set -eu
 
-          tar \
-            --exclude=.git \
-            --exclude=node_modules \
-            --exclude=build \
-            --exclude=dist \
-            --exclude=dist-appimage \
-            -cf - . | tar -xf - -C build/app
+          rm -rf build/app
+          mkdir -p build/app/server build/app/resources/web \
+            build/app/db build/app/config
 
+          # Stage the server and its production dependencies.
+          cp -a server/. build/app/server/
+          cp -a node_modules build/app/node_modules
+
+          # Stage the built frontend separately from the project's bin/ directory.
           cp -a dist/. build/app/resources/web/
 
-          cd build/app
-          npm ci --omit=dev --no-audit --no-fund
+          # Include these if they exist in the repository.
+          if [ -d lib ]; then
+            cp -a lib build/app/lib
+          fi
+          if [ -d public ]; then
+            cp -a public/. build/app/resources/public/
+          fi
+
+          # Confirm the server entry is present in the staged payload.
+          test -f "build/app/$SERVER_ENTRY"
 
       - name: Download quick-sharun
         run: |
@@ -87,27 +96,53 @@ jobs:
           set -eu
 
           ROOT="$PWD"
-          export APPDIR="$ROOT/AppDir"
-          export OUTPATH="$ROOT/dist"
+          APPDIR="$ROOT/AppDir"
+          OUTPATH="$ROOT/dist"
+
+          rm -rf "$APPDIR"
+          mkdir -p "$APPDIR/bin" "$APPDIR/server" \
+            "$APPDIR/resources/web" "$APPDIR/db" "$APPDIR/config" "$OUTPATH"
+
+          export APPDIR
+          export OUTPATH
           export OUTNAME="Bookmark-Manager-$(uname -m).AppImage"
-          export DESKTOP="$ROOT/build/app/bookmark-manager.desktop"
+          export DESKTOP="$APPDIR/bookmark-manager.desktop"
           export ICON="$ROOT/assets/bookmark-manager.png"
-          export MAIN_BIN="AppRun"
+          export MAIN_BIN="bookmark-manager"
+          export SERVER_ENTRY
 
-          mkdir -p "$APPDIR" "$OUTPATH"
+          # Stage only runtime payload files. Do not copy the repository's
+          # bin/ directory into AppDir/bin; Sharun uses that directory for
+          # executable launchers.
+          cp -a build/app/server/. "$APPDIR/server/"
+          cp -a build/app/node_modules "$APPDIR/node_modules"
+          cp -a build/app/resources/web/. "$APPDIR/resources/web/"
 
-          # Create AppRun before invoking sharun: sharun checks that it exists.
-          cat > build/app/AppRun <<'EOF'
+          if [ -d build/app/lib ]; then
+            cp -a build/app/lib "$APPDIR/lib"
+          fi
+          if [ -d build/app/resources/public ]; then
+            mkdir -p "$APPDIR/resources/public"
+            cp -a build/app/resources/public/. "$APPDIR/resources/public/"
+          fi
+
+          # Keep writable application data outside the read-only AppImage.
+          # The server can use these paths if it supports environment config.
+          cat > "$APPDIR/bin/bookmark-manager" <<'EOF'
           #!/bin/sh
           set -eu
-          APPDIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
+          APPDIR="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+          DATA_HOME="${XDG_DATA_HOME:-$HOME/.local/share}"
+          CONFIG_HOME="${XDG_CONFIG_HOME:-$HOME/.config}"
+          mkdir -p "$DATA_HOME/bookmark-manager" "$CONFIG_HOME/bookmark-manager"
+          export BOOKMARK_MANAGER_DATA_DIR="$DATA_HOME/bookmark-manager"
+          export BOOKMARK_MANAGER_CONFIG_DIR="$CONFIG_HOME/bookmark-manager"
           cd "$APPDIR"
-          exec "$APPDIR/shared/bin/node" "$APPDIR/$SERVER_ENTRY" "$@"
+          exec "$APPDIR/shared/bin/node" "$APPDIR/server/index.js" "$@"
           EOF
-          sed -i "2i SERVER_ENTRY='$SERVER_ENTRY'" build/app/AppRun
-          chmod +x build/app/AppRun
+          chmod +x "$APPDIR/bin/bookmark-manager"
 
-          cat > build/app/bookmark-manager.desktop <<'EOF'
+          cat > "$DESKTOP" <<'EOF'
           [Desktop Entry]
           Type=Application
           Name=Bookmark Manager
@@ -118,13 +153,12 @@ jobs:
           Categories=Utility;
           EOF
 
+          test -x "$APPDIR/bin/bookmark-manager"
           test -f "$DESKTOP"
           test -f "$ICON"
 
-          # Put AppRun and the desktop file in AppDir before sharun deploys Node.
-          cp -a build/app/. "$APPDIR"/
-
-          # Deploy Node and package the AppDir.
+          # Deploy Node and its libraries. Sharun creates/provides the root
+          # AppRun; MAIN_BIN selects the launcher in AppDir/bin.
           ./quick-sharun /usr/bin/node
           ./quick-sharun --make-appimage
 
