@@ -37,7 +37,7 @@ jobs:
             exit 1
           }
           test -f package-lock.json || {
-            echo "Missing package-lock.json. Run npm install and commit it."
+            echo "Missing package-lock.json."
             exit 1
           }
           test -f "$SERVER_ENTRY" || {
@@ -57,6 +57,7 @@ jobs:
       - name: Prepare application payload
         run: |
           mkdir -p build/app/resources/web
+
           tar \
             --exclude=.git \
             --exclude=node_modules \
@@ -98,7 +99,12 @@ jobs:
           sed -i "2i SERVER_ENTRY='$SERVER_ENTRY'" build/app/AppRun
           chmod +x build/app/AppRun
 
-          cat > build/app/bookmark-manager.desktop <<'EOF'
+          # Copy the application payload into the AppDir.
+          cp -a build/app/. "$APPDIR"/
+
+          # Create exactly one desktop file at the AppDir top level.
+          rm -f "$APPDIR"/*.desktop
+          cat > "$APPDIR/bookmark-manager.desktop" <<'EOF'
           [Desktop Entry]
           Type=Application
           Name=Bookmark Manager
@@ -108,21 +114,31 @@ jobs:
           Categories=Utility;
           EOF
 
-          # Deploy Node into the explicitly selected AppDir.
+          # Deploy Node into the same AppDir.
           ./quick-sharun /usr/bin/node
 
-          # Add the app files and desktop entry at the AppDir top level.
-          cp -a build/app/. "$APPDIR"/
-          
-          export DESKTOP="$ROOT/build/app/bookmark-manager.desktop"
-          export ICON="DUMMY"
+          # Recreate the desktop file in case the deploy step changed AppDir.
+          rm -f "$APPDIR"/*.desktop
+          cat > "$APPDIR/bookmark-manager.desktop" <<'EOF'
+          [Desktop Entry]
+          Type=Application
+          Name=Bookmark Manager
+          Comment=Local website bookmark manager
+          Exec=AppRun
+          Terminal=true
+          Categories=Utility;
+          EOF
 
-          test -x "$APPDIR/AppRun"
-          test -f "$DESKTOP"
+          echo "AppDir: $APPDIR"
+          echo "Top-level desktop files:"
           find "$APPDIR" -maxdepth 1 -type f -name '*.desktop' -print
 
-          ./quick-sharun --make-appimage
+          DESKTOP_COUNT="$(find "$APPDIR" -maxdepth 1 -type f -name '*.desktop' | wc -l)"
+          test "$DESKTOP_COUNT" -eq 1
+          test -f "$APPDIR/bookmark-manager.desktop"
+          test -x "$APPDIR/AppRun"
 
+          ./quick-sharun --make-appimage
           test -f "$OUTPATH/$OUTNAME"
 
       - name: Upload AppImage artifact
