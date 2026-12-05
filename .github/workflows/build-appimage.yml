@@ -33,7 +33,7 @@ jobs:
       - name: Validate project files
         run: |
           test -f package.json || {
-            echo "Missing package.json at repository root."
+            echo "Missing package.json."
             exit 1
           }
           test -f package-lock.json || {
@@ -42,6 +42,10 @@ jobs:
           }
           test -f "$SERVER_ENTRY" || {
             echo "Server entry not found: $SERVER_ENTRY"
+            exit 1
+          }
+          test -f assets/bookmark-manager.png || {
+            echo "Missing assets/bookmark-manager.png."
             exit 1
           }
 
@@ -83,9 +87,12 @@ jobs:
           set -eu
 
           ROOT="$PWD"
+          ICON_SOURCE="$ROOT/assets/bookmark-manager.png"
+
           export APPDIR="$ROOT/AppDir"
           export OUTPATH="$ROOT/dist"
           export OUTNAME="Bookmark-Manager-$(uname -m).AppImage"
+          export ICON="$ICON_SOURCE"
 
           mkdir -p "$APPDIR" "$OUTPATH" build/app/bin
 
@@ -99,53 +106,43 @@ jobs:
           sed -i "2i SERVER_ENTRY='$SERVER_ENTRY'" build/app/AppRun
           chmod +x build/app/AppRun
 
-          # Copy the application payload into the AppDir.
-          cp -a build/app/. "$APPDIR"/
-
-          # Create exactly one desktop file at the AppDir top level.
-          rm -f "$APPDIR"/*.desktop
-          cat > "$APPDIR/bookmark-manager.desktop" <<'EOF'
-          [Desktop Entry]
-          Type=Application
-          Name=Bookmark Manager
-          Comment=Local website bookmark manager
-          Exec=AppRun
-          Terminal=true
-          Categories=Utility;
-          EOF
-
-          # Deploy Node into the same AppDir.
+          # Deploy Node into the AppDir.
           ./quick-sharun /usr/bin/node
 
-          # Recreate the desktop file in case the deploy step changed AppDir.
-          rm -f "$APPDIR"/*.desktop
+          # Copy the application payload.
+          cp -a build/app/. "$APPDIR"/
+
+          # Replace any desktop files with exactly one top-level entry.
+          find "$APPDIR" -maxdepth 1 -type f -name '*.desktop' -delete
           cat > "$APPDIR/bookmark-manager.desktop" <<'EOF'
           [Desktop Entry]
           Type=Application
           Name=Bookmark Manager
           Comment=Local website bookmark manager
           Exec=AppRun
+          Icon=bookmark-manager.png
           Terminal=true
           Categories=Utility;
           EOF
 
-          echo "AppDir: $APPDIR"
-          echo "Top-level desktop files:"
-          find "$APPDIR" -maxdepth 1 -type f -name '*.desktop' -print
+          # Install the PNG as both the named icon and .DirIcon.
+          install -m 644 "$ICON_SOURCE" "$APPDIR/bookmark-manager.png"
+          install -m 644 "$ICON_SOURCE" "$APPDIR/.DirIcon"
 
-          ICON_SOURCE="$ROOT/assets/bookmark-manager.png"
-          test -f "$ICON_SOURCE"
+          echo "AppDir contents before packaging:"
+          ls -la "$APPDIR"
 
-          cp "$ICON_SOURCE" "$APPDIR/bookmark-manager.png"
-          ln -sf bookmark-manager.png "$APPDIR/.DirIcon"
-          export ICON="$ICON_SOURCE"
+          test -f "$APPDIR/bookmark-manager.desktop"
+          test -f "$APPDIR/bookmark-manager.png"
+          test -f "$APPDIR/.DirIcon"
+          test -x "$APPDIR/AppRun"
 
           DESKTOP_COUNT="$(find "$APPDIR" -maxdepth 1 -type f -name '*.desktop' | wc -l)"
           test "$DESKTOP_COUNT" -eq 1
-          test -f "$APPDIR/bookmark-manager.desktop"
-          test -x "$APPDIR/AppRun"
 
-          ./quick-sharun --make-appimage
+          # Pass the icon path explicitly to sharun during packaging.
+          ICON="$ICON_SOURCE" ./quick-sharun --make-appimage
+
           test -f "$OUTPATH/$OUTNAME"
 
       - name: Upload AppImage artifact
