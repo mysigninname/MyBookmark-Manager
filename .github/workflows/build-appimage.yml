@@ -17,15 +17,24 @@ jobs:
   build:
     runs-on: ubuntu-latest
     container:
-      image: archlinux:base-devel
+      image: node:22-bookworm
 
     steps:
       - name: Install system dependencies
         run: |
-          pacman -Syu --noconfirm
-          pacman -S --noconfirm --needed \
-            bash ca-certificates coreutils curl file findutils git \
-            nodejs npm patchelf tar xorg-server-xvfb abseil-cpp
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            bash \
+            ca-certificates \
+            coreutils \
+            curl \
+            file \
+            findutils \
+            git \
+            patchelf \
+            tar \
+            xvfb
+          rm -rf /var/lib/apt/lists/*
 
       - name: Check out repository
         uses: actions/checkout@v4
@@ -117,8 +126,8 @@ jobs:
           export MAIN_BIN="bookmark-manager"
           export SERVER_ENTRY
 
-          # Stage only runtime files. Do not copy the repository's bin/
-          # directory into AppDir/bin.
+          # Stage only the runtime payload. Do not copy the repository's
+          # bin/ directory into AppDir/bin.
           cp -a build/app/server/. "$APPDIR/server/"
           cp -a build/app/node_modules "$APPDIR/node_modules"
           cp -a build/app/resources/web/. "$APPDIR/resources/web/"
@@ -132,10 +141,6 @@ jobs:
             cp -a build/app/resources/public/. "$APPDIR/resources/public/"
           fi
 
-          # Bundle Abseil libraries required by the Node.js binary.
-          cp -a /usr/lib/libabsl*.so* "$APPDIR/lib/"
-
-          # This launcher is the main binary selected by MAIN_BIN.
           cat > "$APPDIR/bin/bookmark-manager" <<'EOF'
           #!/bin/sh
           set -eu
@@ -172,11 +177,19 @@ jobs:
           test -f "$DESKTOP"
           test -f "$ICON"
 
-          # Deploy Node.js and package the AppDir.
-          ./quick-sharun /usr/bin/node
+          # Deploy Node and its shared-library dependencies.
+          ./quick-sharun /usr/local/bin/node
 
-          # Disable the optional metadata sidecar, whose fixed size can be
-          # exceeded by the AppDir icon/desktop metadata.
+          # Do not bundle glibc or its dynamic loader. The target system
+          # supplies these; bundling them can cause GLIBC_PRIVATE errors.
+          rm -f \
+            "$APPDIR"/lib/libc.so \
+            "$APPDIR"/lib/libc.so.* \
+            "$APPDIR"/lib/ld-linux*.so \
+            "$APPDIR"/lib/ld-linux*.so.*
+
+          # Disable the optional metadata sidecar, whose fixed-size slot
+          # can be exceeded by the AppDir metadata.
           export SQUASHFS_METADATA_SIDECAR=0
           ./quick-sharun --make-appimage
 
