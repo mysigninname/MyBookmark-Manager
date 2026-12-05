@@ -25,7 +25,7 @@ jobs:
           pacman -Syu --noconfirm
           pacman -S --noconfirm --needed \
             bash ca-certificates coreutils curl file findutils git \
-            nodejs npm patchelf tar
+            nodejs npm patchelf tar xorg-server-xvfb
 
       - name: Check out repository
         uses: actions/checkout@v4
@@ -113,6 +113,10 @@ jobs:
           }
 
           cp -a build/app/. "$APPDIR"/
+
+          install -Dm644 build/app/bookmark-manager.desktop \
+            "$APPDIR/bookmark-manager.desktop"
+          test -f "$APPDIR/bookmark-manager.desktop"
 
           mkdir -p dist
           export OUTPATH="$PWD/dist"
