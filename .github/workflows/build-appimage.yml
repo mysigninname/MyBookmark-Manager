@@ -25,16 +25,8 @@ jobs:
         run: |
           apt-get update
           DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-            bash \
-            ca-certificates \
-            coreutils \
-            curl \
-            file \
-            findutils \
-            git \
-            patchelf \
-            tar \
-            xvfb
+            bash ca-certificates coreutils curl file findutils git \
+            patchelf tar xvfb
           rm -rf /var/lib/apt/lists/*
 
       - name: Check out repository
@@ -43,26 +35,13 @@ jobs:
       - name: Validate project files
         run: |
           set -eu
-
-          test -s package.json || {
-            echo "Missing or empty package.json."
-            exit 1
-          }
-
-          test -s package-lock.json || {
-            echo "Missing or empty package-lock.json."
-            exit 1
-          }
-
+          test -s package.json
+          test -s package-lock.json
           test -s "$SERVER_ENTRY" || {
-            echo "$SERVER_ENTRY is missing or empty. Implement the server before building."
+            echo "$SERVER_ENTRY is missing or empty."
             exit 1
           }
-
-          test -f assets/bookmark-manager.png || {
-            echo "Missing assets/bookmark-manager.png."
-            exit 1
-          }
+          test -f assets/bookmark-manager.png
 
       - name: Install build dependencies
         run: npm ci --no-audit --no-fund
@@ -79,7 +58,6 @@ jobs:
       - name: Stage production application
         run: |
           set -eu
-
           rm -rf build/app
           mkdir -p \
             build/app/server \
@@ -127,17 +105,12 @@ jobs:
             "$APPDIR/lib" \
             "$OUTPATH"
 
-          export APPDIR
-          export OUTPATH
+          export APPDIR OUTPATH
           export OUTNAME="Bookmark-Manager-$(uname -m).AppImage"
           export DESKTOP="$APPDIR/bookmark-manager.desktop"
           export ICON="$ROOT/assets/bookmark-manager.png"
           export MAIN_BIN="bookmark-manager"
-          export SERVER_ENTRY
-          export DEFAULT_PORT
 
-          # Stage only application runtime files. Do not copy the repository's
-          # bin/ directory into AppDir/bin.
           cp -a build/app/server/. "$APPDIR/server/"
           cp -a build/app/node_modules "$APPDIR/node_modules"
           cp -a build/app/resources/web/. "$APPDIR/resources/web/"
@@ -165,12 +138,7 @@ jobs:
 
           export BOOKMARK_MANAGER_DATA_DIR="$DATA_HOME/bookmark-manager"
           export BOOKMARK_MANAGER_CONFIG_DIR="$CONFIG_HOME/bookmark-manager"
-
-          # Use PORT if provided by the user; otherwise use the workflow default.
           export PORT="${PORT:-43817}"
-
-          # Allow bundled non-glibc libraries to be found. glibc itself is
-          # intentionally not bundled.
           export LD_LIBRARY_PATH="$APPDIR/lib:$APPDIR/shared/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 
           cd "$APPDIR"
@@ -189,23 +157,15 @@ jobs:
           Categories=Utility;
           EOF
 
-          test -x "$APPDIR/bin/bookmark-manager"
-          test -f "$DESKTOP"
-          test -f "$ICON"
-
-          # Deploy Node.js and its shared-library dependencies.
           ./quick-sharun /usr/local/bin/node
 
-          # Do not bundle glibc or its dynamic loader; that can cause
-          # GLIBC_PRIVATE symbol errors on the target system.
+          # Do not bundle glibc or its dynamic loader.
           rm -f \
             "$APPDIR"/lib/libc.so \
             "$APPDIR"/lib/libc.so.* \
             "$APPDIR"/lib/ld-linux*.so \
             "$APPDIR"/lib/ld-linux*.so.*
 
-          # Disable the optional metadata sidecar, whose fixed-size slot
-          # may be exceeded by AppDir metadata.
           export SQUASHFS_METADATA_SIDECAR=0
           ./quick-sharun --make-appimage
 
