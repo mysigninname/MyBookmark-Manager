@@ -1,1 +1,25 @@
-
+{
+  "name": "mybookmark-manager",
+  "version": "1.0.0",
+  "description": "I want to make a Anylinux-sharun based, https://github.com/pkgforge-dev/Anylinux-sharun, latest release available here https://github.com/pkgforge-dev/Anylinux-sharun/releases, appimage of a Website Bookmark Manager.",
+  "main": "vite.config.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1",
+    "build": "vite build"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mysigninname/MyBookmark-Manager.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "bugs": {
+    "url": "https://github.com/mysigninname/MyBookmark-Manager/issues"
+  },
+  "homepage": "https://github.com/mysigninname/MyBookmark-Manager#readme",
+  "devDependencies": {
+    "vite": "^8.4.1"
+  }
+}
