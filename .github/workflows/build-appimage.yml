@@ -113,11 +113,9 @@ jobs:
 
           # Add the app files and desktop entry at the AppDir top level.
           cp -a build/app/. "$APPDIR"/
-          install -Dm644 build/app/bookmark-manager.desktop \
-            "$APPDIR/bookmark-manager.desktop"
-
-          # Tell quick-sharun exactly which desktop file to package.
-          export DESKTOP="$APPDIR/bookmark-manager.desktop"
+          
+          export DESKTOP="$ROOT/build/app/bookmark-manager.desktop"
+          export ICON="DUMMY"
 
           test -x "$APPDIR/AppRun"
           test -f "$DESKTOP"
